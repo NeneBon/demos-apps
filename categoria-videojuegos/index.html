@@ -2,11 +2,11 @@
 <html lang="es">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
 <title>Nave Chiflada - Esquiva los asteroides</title>
 <style>
   * { margin: 0; padding: 0; box-sizing: border-box; }
-  
+
   body {
     font-family: 'Segoe UI', Tahoma, sans-serif;
     background: linear-gradient(135deg, #0f0c29, #302b63, #24243e);
@@ -17,6 +17,7 @@
     justify-content: center;
     color: #fff;
     overflow: hidden;
+    touch-action: manipulation; /* NUEVO: evita zoom accidental en móvil */
   }
 
   h1 {
@@ -34,12 +35,19 @@
     border-radius: 16px;
     box-shadow: 0 0 40px rgba(79, 172, 254, 0.4), 0 0 80px rgba(240, 147, 251, 0.2);
     overflow: hidden;
+    max-width: 96vw; /* NUEVO: no se desborda en pantallas pequeñas */
   }
 
   canvas {
     display: block;
     background: radial-gradient(ellipse at center, #1a1a3e 0%, #0a0a1a 100%);
     cursor: crosshair;
+    width: 100%;       /* NUEVO: canvas responsivo */
+    height: auto;      /* NUEVO: mantiene proporción */
+    max-width: 600px;  /* NUEVO: límite en escritorio */
+    touch-action: none; /* NUEVO: el arrastre no hace scroll */
+    -webkit-user-select: none; /* NUEVO */
+    user-select: none;         /* NUEVO */
   }
 
   #hud {
@@ -135,6 +143,14 @@
     color: #4facfe;
   }
 
+  /* NUEVO: hint táctil solo visible en pantallas táctiles */
+  .touch-hint { display: none; color: #4facfe; }
+  @media (pointer: coarse) {
+    .touch-hint { display: inline; }
+    .controls-info kbd { display: none; }
+    h1 { font-size: 1.5rem; } /* NUEVO: título más pequeño en móvil */
+  }
+
   footer {
     margin-top: 18px;
     font-size: 0.8rem;
@@ -163,6 +179,7 @@
       <button id="startBtn">▶ INICIAR JUEGO</button>
       <div class="controls-info">
         Muévete con <kbd>←</kbd> <kbd>→</kbd> o <kbd>A</kbd> <kbd>D</kbd>
+        <span class="touch-hint">En móvil: arrastra el dedo sobre la nave</span>
       </div>
     </div>
   </div>
@@ -216,7 +233,7 @@
     }
   }
 
-  // ---- Controles ----
+  // ---- Controles de teclado ----
   window.addEventListener("keydown", e => {
     state.keys[e.key.toLowerCase()] = true;
     if (["arrowleft", "arrowright", " "].includes(e.key.toLowerCase())) e.preventDefault();
@@ -224,6 +241,42 @@
   window.addEventListener("keyup", e => {
     state.keys[e.key.toLowerCase()] = false;
   });
+
+  // ---- NUEVO: Controles táctiles ----
+  let touchActive = false;
+
+  // Convierte la posición del dedo (coordenadas de pantalla) a coordenadas del canvas
+  function getCanvasX(clientX) {
+    const rect = canvas.getBoundingClientRect();
+    const scale = W / rect.width; // el canvas puede estar escalado por CSS
+    return (clientX - rect.left) * scale;
+  }
+
+  function movePlayerTo(clientX) {
+    const x = getCanvasX(clientX);
+    const p = state.player;
+    p.x = Math.max(p.w / 2, Math.min(W - p.w / 2, x));
+  }
+
+  canvas.addEventListener("touchstart", e => {
+    if (!state.running) return;
+    e.preventDefault();
+    touchActive = true;
+    movePlayerTo(e.touches[0].clientX);
+  }, { passive: false });
+
+  canvas.addEventListener("touchmove", e => {
+    if (!state.running || !touchActive) return;
+    e.preventDefault();
+    movePlayerTo(e.touches[0].clientX);
+  }, { passive: false });
+
+  canvas.addEventListener("touchend", e => {
+    touchActive = false;
+    e.preventDefault();
+  }, { passive: false });
+
+  canvas.addEventListener("touchcancel", () => { touchActive = false; });
 
   // ---- Crear asteroide ----
   function spawnAsteroid() {
@@ -262,11 +315,9 @@
     ctx.save();
     ctx.translate(p.x, p.y);
 
-    // Glow
     ctx.shadowColor = "#4facfe";
     ctx.shadowBlur = 18;
 
-    // Llama del motor
     const flame = Math.sin(state.frame * 0.4) * 4;
     ctx.fillStyle = "#ff9d00";
     ctx.beginPath();
@@ -276,7 +327,6 @@
     ctx.closePath();
     ctx.fill();
 
-    // Cuerpo de la nave
     const grad = ctx.createLinearGradient(0, -p.h / 2, 0, p.h / 2);
     grad.addColorStop(0, "#8ee9ff");
     grad.addColorStop(1, "#2196f3");
@@ -290,7 +340,6 @@
     ctx.closePath();
     ctx.fill();
 
-    // Cabina
     ctx.shadowBlur = 0;
     ctx.fillStyle = "#e0f7ff";
     ctx.beginPath();
@@ -330,7 +379,6 @@
     ctx.closePath();
     ctx.fill();
 
-    // Cráteres
     ctx.shadowBlur = 0;
     ctx.fillStyle = "rgba(0,0,0,0.25)";
     ctx.beginPath();
@@ -376,13 +424,11 @@
       const dist = Math.sqrt(dx * dx + dy * dy);
 
       if (dist < a.r + hitbox.r) {
-        // Impacto
         explode(a.x, a.y, "#6bc4ff", 22);
         state.asteroids.splice(i, 1);
         state.lives--;
         livesEl.textContent = state.lives;
 
-        // Flash
         canvas.style.filter = "brightness(2)";
         setTimeout(() => canvas.style.filter = "none", 80);
 
@@ -402,10 +448,8 @@
     lastTime = time;
     state.frame++;
 
-    // Fondo
     ctx.clearRect(0, 0, W, H);
 
-    // Estrellas
     state.stars.forEach(s => {
       s.y += s.speed;
       if (s.y > H) { s.y = 0; s.x = Math.random() * W; }
@@ -417,13 +461,11 @@
     });
     ctx.globalAlpha = 1;
 
-    // Movimiento jugador
     const p = state.player;
     if (state.keys["arrowleft"] || state.keys["a"]) p.x -= p.speed;
     if (state.keys["arrowright"] || state.keys["d"]) p.x += p.speed;
     p.x = Math.max(p.w / 2, Math.min(W - p.w / 2, p.x));
 
-    // Spawn de asteroides
     state.spawnTimer += dt;
     const spawnRate = Math.max(400, 1100 - state.level * 90);
     if (state.spawnTimer > spawnRate) {
@@ -431,7 +473,6 @@
       state.spawnTimer = 0;
     }
 
-    // Actualizar asteroides
     for (let i = state.asteroids.length - 1; i >= 0; i--) {
       const a = state.asteroids[i];
       a.y += a.speed;
@@ -442,7 +483,6 @@
         state.score += 10 * state.level;
         scoreEl.textContent = state.score;
 
-        // Subir de nivel cada 100 puntos
         const newLevel = Math.floor(state.score / 150) + 1;
         if (newLevel > state.level) {
           state.level = newLevel;
@@ -456,7 +496,6 @@
     updateParticles();
     checkCollisions();
 
-    // Dibujar
     state.asteroids.forEach(drawAsteroid);
     drawParticles();
     drawPlayer();
@@ -476,6 +515,7 @@
     state.asteroids = [];
     state.particles = [];
     state.player.x = W / 2;
+    touchActive = false; // NUEVO: reinicia el estado táctil
 
     scoreEl.textContent = "0";
     levelEl.textContent = "1";
@@ -500,7 +540,6 @@
     startBtn.textContent = "🔄 JUGAR DE NUEVO";
     overlay.classList.remove("hidden");
 
-    // Renderizar explosión final
     const finalFrame = () => {
       ctx.clearRect(0, 0, W, H);
       state.stars.forEach(s => {
